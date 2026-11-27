@@ -33,7 +33,7 @@ const InteractiveBackground: React.FC = () => {
     resize();
 
     // grid settings
-    const gridSize = 60;
+    const gridSize = 16; // graph-paper cell
     const boxes: { x: number; y: number; w: number; h: number; opacity: number }[] = [];
 
     // randomly place some boxes
@@ -72,22 +72,19 @@ const InteractiveBackground: React.FC = () => {
     const draw = () => {
       ctx.clearRect(0, 0, width, height);
 
-      // draw the grid lines
-      ctx.strokeStyle = 'rgba(0, 0, 0, 0.03)';
+      // graph-paper grid in one path
       ctx.lineWidth = 1;
-
+      ctx.strokeStyle = 'rgba(40, 60, 80, 0.05)';
+      ctx.beginPath();
       for (let x = 0; x < width; x += gridSize) {
-        ctx.beginPath();
-        ctx.moveTo(x, 0);
-        ctx.lineTo(x, height);
-        ctx.stroke();
+        ctx.moveTo(x + 0.5, 0);
+        ctx.lineTo(x + 0.5, height);
       }
       for (let y = 0; y < height; y += gridSize) {
-        ctx.beginPath();
-        ctx.moveTo(0, y);
-        ctx.lineTo(width, y);
-        ctx.stroke();
+        ctx.moveTo(0, y + 0.5);
+        ctx.lineTo(width, y + 0.5);
       }
+      ctx.stroke();
 
       // the floating boxes that react to mouse
       boxes.forEach((box) => {
@@ -130,7 +127,12 @@ const InteractiveBackground: React.FC = () => {
     };
   }, []);
 
-  return <canvas ref={canvasRef} className="fixed inset-0 pointer-events-none z-0" />;
+  return (
+    <>
+      <div className="paper-texture fixed inset-0 pointer-events-none z-0" aria-hidden="true" />
+      <canvas ref={canvasRef} className="fixed inset-0 pointer-events-none z-0" aria-hidden="true" />
+    </>
+  );
 };
 
 export default InteractiveBackground;
