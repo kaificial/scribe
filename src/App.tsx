@@ -1,34 +1,51 @@
-import { useState } from 'react';
 import InteractiveBackground from './components/InteractiveBackground';
-import type { Phase } from './components/figures/bench/Bench';
-import { Hero } from './components/home/Hero';
-import { FigureOne, Method } from './components/home/Research';
-import { Citation, Console, ModelCard, Privacy } from './components/home/Sections';
-import { SiteFooter } from './components/home/SiteFooter';
-import { SiteHeader } from './components/home/SiteHeader';
-import { useMagnetic, useReveal, useSmoothAnchors } from './components/ui/micro';
+import { Nav } from './components/Nav';
+import { PixelHeading } from './components/PixelHeading';
+import { Converter } from './components/Converter';
+import { Library } from './components/Library';
+import { ErrorBoundary } from './components/ErrorBoundary';
+import { useTranscriptionHistory } from './hooks/useTranscriptionHistory';
+import { PORTFOLIO_URL, REPO_URL } from './content';
 
 export default function App() {
-    // Figure 1 reports its phase so the Method section can highlight the running station
-    const [phase, setPhase] = useState<Phase>('ready');
-    useReveal();
-    useMagnetic();
-    useSmoothAnchors();
+    const history = useTranscriptionHistory();
 
     return (
-        <div data-theme="light" className="iso min-h-screen relative font-sans antialiased text-zinc-950">
+        <div className="relative min-h-screen bg-paper text-ink font-sans antialiased">
             <InteractiveBackground />
-            <SiteHeader />
-            <main id="top" className="relative z-10">
-                <Hero />
-                <FigureOne onPhase={setPhase} />
-                <Method phase={phase} />
-                <Console />
-                <ModelCard />
-                <Privacy />
-                <Citation />
+            <a href="#main" className="sr-only focus:not-sr-only focus:fixed focus:top-2 focus:left-2 focus:z-50 btn">Skip to content</a>
+            <Nav />
+
+            <main id="main" className="relative z-10 mx-auto max-w-[760px] px-5 sm:px-8 pt-20 pb-24">
+                <div id="top" className="max-w-[440px]">
+                    <p className="text-[13px] text-muted">Handwritten math, typeset</p>
+                    <PixelHeading text="Scribe" size={96} pixel={3} className="mt-5" />
+                    <p className="mt-6 text-[16px] leading-[1.6]">
+                        Scribe turns handwritten math into LaTeX. Draw an equation, drop in a photo, or paste a screenshot.
+                    </p>
+                    <p className="mt-2 text-[16px] leading-[1.6]">
+                        It runs in your browser on WebGPU when it can, and asks Claude in the cloud when it can’t.
+                    </p>
+                </div>
+
+                <div className="mt-16">
+                    <ErrorBoundary>
+                        <Converter onConverted={history.add} />
+                    </ErrorBoundary>
+                </div>
+
+                <div className="mt-20 max-w-[560px]">
+                    <Library items={history.items} onDelete={history.remove} onClearAll={history.clear} />
+                </div>
             </main>
-            <SiteFooter />
+
+            <footer className="relative z-10 mx-auto max-w-[760px] px-5 sm:px-8 pb-10 flex items-center justify-between text-[13px] text-muted">
+                <span>An open-source research preview</span>
+                <span className="flex items-center gap-5">
+                    <a className="link" href={REPO_URL} target="_blank" rel="noreferrer">GitHub ↗</a>
+                    <a className="link" href={PORTFOLIO_URL} target="_blank" rel="noreferrer">Portfolio ↗</a>
+                </span>
+            </footer>
         </div>
     );
 }

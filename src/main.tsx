@@ -1,11 +1,12 @@
-import './components/iso/iso.css';
 import './styles/index.css';
 import React from 'react';
 import ReactDOM from 'react-dom/client';
 import App from './App';
 import { migrateFromLocalStorage } from './services/storage';
+import { initSmoothScroll } from './smoothScroll';
 
 migrateFromLocalStorage();
+initSmoothScroll();
 
 const rootElement = document.getElementById('root');
 if (!rootElement) {
