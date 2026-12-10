@@ -1,6 +1,6 @@
 import './styles/index.css';
-import React from 'react';
-import ReactDOM from 'react-dom/client';
+import { StrictMode } from 'react';
+import { createRoot } from 'react-dom/client';
 import App from './App';
 import { migrateFromLocalStorage } from './services/storage';
 import { initSmoothScroll } from './smoothScroll';
@@ -8,14 +8,11 @@ import { initSmoothScroll } from './smoothScroll';
 migrateFromLocalStorage();
 initSmoothScroll();
 
-const rootElement = document.getElementById('root');
-if (!rootElement) {
-  throw new Error("Couldn't find root element to mount to");
-}
+const root = document.getElementById('root');
+if (!root) throw new Error('Missing #root element in index.html');
 
-const root = ReactDOM.createRoot(rootElement);
-root.render(
-  <React.StrictMode>
-    <App />
-  </React.StrictMode>
+createRoot(root).render(
+    <StrictMode>
+        <App />
+    </StrictMode>,
 );

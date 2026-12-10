@@ -1,7 +1,7 @@
 import { openDB, type DBSchema, type IDBPDatabase } from 'idb';
 import type { HistoryItem } from '../types';
 
-interface TexifyDB extends DBSchema {
+interface HistoryDB extends DBSchema {
     history: {
         key: string;
         value: HistoryItem;
@@ -9,15 +9,16 @@ interface TexifyDB extends DBSchema {
     };
 }
 
+// named after the project's old name; renaming it would orphan everyone's saved history
 const DB_NAME = 'texify';
 const DB_VERSION = 1;
 const STORE = 'history' as const;
 
-let dbPromise: Promise<IDBPDatabase<TexifyDB>> | null = null;
+let dbPromise: Promise<IDBPDatabase<HistoryDB>> | null = null;
 
-function getDB(): Promise<IDBPDatabase<TexifyDB>> {
+function getDB(): Promise<IDBPDatabase<HistoryDB>> {
     if (!dbPromise) {
-        dbPromise = openDB<TexifyDB>(DB_NAME, DB_VERSION, {
+        dbPromise = openDB<HistoryDB>(DB_NAME, DB_VERSION, {
             upgrade(db) {
                 const store = db.createObjectStore(STORE, { keyPath: 'id' });
                 store.createIndex('by_timestamp', 'timestamp');
@@ -50,10 +51,10 @@ export const historyStorage = {
     },
 };
 
-// One time migration
-// then remove the localStorage key
+// history used to live in localStorage: move it into IndexedDB once, then drop the old key
+const LEGACY_KEY = 'texify_history';
+
 export async function migrateFromLocalStorage(): Promise<void> {
-    const LEGACY_KEY = 'texify_history';
     const raw = localStorage.getItem(LEGACY_KEY);
     if (!raw) return;
 
@@ -66,7 +67,7 @@ export async function migrateFromLocalStorage(): Promise<void> {
             await tx.done;
         }
     } catch {
-        // Corrupted localStorage data 
+        // unreadable legacy data: nothing worth recovering
     } finally {
         localStorage.removeItem(LEGACY_KEY);
     }

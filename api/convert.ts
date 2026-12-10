@@ -7,7 +7,7 @@ const MAX_REQUESTS = 100;
 export const MAX_BODY_BYTES = 4 * 1024 * 1024; // 4 MB
 export const ALLOWED_MIME = ['image/png', 'image/jpeg', 'image/webp'];
 
-// allowed origins for CORS (update with your production domain)
+// origins allowed to call this from another site (the app itself is same-origin)
 const ALLOWED_ORIGINS = [
     'http://localhost:3000',
     'http://localhost:5173',
@@ -149,13 +149,12 @@ Rules:
     } catch (err: unknown) {
         console.error('Claude API error:', err);
 
-        // don't leak api details to the client in production
+        // the details stay in the server log; the client only learns what kind of failure it was
         if (err instanceof Anthropic.APIError) {
             if (err.status === 429) {
                 return res.status(429).json({ error: 'AI service rate limited. Try again shortly.' });
             }
-            // Temporarily return the actual error message to help debug
-            return res.status(502).json({ error: `Anthropic API Error: ${err.message}` });
+            return res.status(502).json({ error: 'The AI service returned an error.' });
         }
 
         return res.status(500).json({ error: 'Failed to process image.' });

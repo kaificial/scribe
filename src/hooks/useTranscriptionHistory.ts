@@ -11,12 +11,12 @@ export function useTranscriptionHistory() {
 
     function add(item: HistoryItem) {
         historyStorage.add(item).catch(console.error);
-        setItems(prev => [item, ...prev].slice(0, 20));
+        setItems((prev) => [item, ...prev]);
     }
 
     function remove(id: string) {
         historyStorage.remove(id).catch(console.error);
-        setItems(prev => prev.filter(i => i.id !== id));
+        setItems((prev) => prev.filter((i) => i.id !== id));
     }
 
     function clear() {
