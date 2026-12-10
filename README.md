@@ -2,7 +2,7 @@
 
 Handwritten math to LaTeX.
 
-https://github.com/user-attachments/assets/06939103-fb8b-466e-ad2b-72d9951fd048
+https://github.com/user-attachments/assets/f9ba19cb-db54-4879-9f0f-c2ceb2980a54
 
 Typing LaTeX by hand is slow, especially for the messy stuff: nested fractions, integrals with limits, a sum with three subscripts. Writing that same equation with a pen takes a few seconds. Scribe closes the gap. You draw the equation (or paste a photo or screenshot of your notes) and get LaTeX back, with a live preview you can edit before copying it for your homework, paper, etc.
 
