@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import { sanitizeLatex } from './sanitizeLatex';
+import { isRecognitionFailure, sanitizeLatex, stripMathDelimiters } from './sanitizeLatex';
 
 describe('sanitizeLatex', () => {
     it('trims surrounding whitespace', () => {
@@ -58,5 +58,26 @@ describe('sanitizeLatex', () => {
 
     it('returns an empty string for whitespace-only input', () => {
         expect(sanitizeLatex('   \n  ')).toBe('');
+    });
+});
+
+describe('stripMathDelimiters', () => {
+    it('removes one matching pair around the whole text', () => {
+        expect(stripMathDelimiters('$$x^2$$')).toBe('x^2');
+        expect(stripMathDelimiters('\\[ a+b \\]')).toBe('a+b');
+        expect(stripMathDelimiters('$x$')).toBe('x');
+    });
+
+    it('leaves unwrapped or half-wrapped text alone', () => {
+        expect(stripMathDelimiters('x^2')).toBe('x^2');
+        expect(stripMathDelimiters('$x')).toBe('$x');
+        expect(stripMathDelimiters('$')).toBe('$');
+    });
+});
+
+describe('isRecognitionFailure', () => {
+    it('recognises the failure messages and nothing else', () => {
+        expect(isRecognitionFailure(sanitizeLatex('\\\\\\\\\\\\'))).toBe(true);
+        expect(isRecognitionFailure('\\frac{1}{x}')).toBe(false);
     });
 });

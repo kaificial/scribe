@@ -22,31 +22,22 @@ export interface PixelBuffer {
     height: number;
 }
 
-// finds the bounding box of all non-transparent pixels, padded and clamped to image bounds
-export function findContentBoundingBox(image: PixelBuffer, padding = 40): BoundingBox | null {
+// tight bounding box of the dark (ink) pixels of an opaque image such as a photo or screenshot.
+// a few stray dark pixels per row or column, like specks or a scanner edge, aren't enough to count
+export function findInkBoundingBox(image: PixelBuffer, threshold = 128, minPerLine = 2): BoundingBox | null {
     const { data, width, height } = image;
-    let minX = width, minY = height, maxX = 0, maxY = 0, found = false;
-
+    const rows = new Uint32Array(height), cols = new Uint32Array(width);
     for (let y = 0; y < height; y++) {
         for (let x = 0; x < width; x++) {
-            if (data[(y * width + x) * 4 + 3] > 0) {
-                if (x < minX) minX = x;
-                if (x > maxX) maxX = x;
-                if (y < minY) minY = y;
-                if (y > maxY) maxY = y;
-                found = true;
-            }
+            const i = (y * width + x) * 4;
+            if (data[i + 3] > 0 && 0.299 * data[i] + 0.587 * data[i + 1] + 0.114 * data[i + 2] < threshold) { rows[y]++; cols[x]++; }
         }
     }
-
-    if (!found) return null;
-
-    return {
-        minX: Math.max(0, minX - padding),
-        minY: Math.max(0, minY - padding),
-        maxX: Math.min(width, maxX + padding),
-        maxY: Math.min(height, maxY + padding),
-    };
+    const first = (a: Uint32Array) => a.findIndex((n) => n >= minPerLine);
+    const last = (a: Uint32Array) => a.length - 1 - [...a].reverse().findIndex((n) => n >= minPerLine);
+    const minY = first(rows), minX = first(cols);
+    if (minY < 0 || minX < 0) return null;
+    return { minX, minY, maxX: last(cols) + 1, maxY: last(rows) + 1 };
 }
 
 // scales width/height down to fit within maxDim, preserving aspect ratio; leaves untouched if already within bounds

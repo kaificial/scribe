@@ -13,15 +13,16 @@ export const NAV: Array<{ href: string; label: string; external?: boolean }> = [
 
 // local vs cloud, one row per property
 export const MODELS: Array<[string, string, string]> = [
-    ['Model', 'Xenova/texify', 'Claude (Anthropic)'],
-    ['Runs on', 'Your browser, with WebGPU', 'A Vercel function'],
+    ['Model', 'TrOCR fine-tuned on MathWriting', 'Claude (Anthropic)'],
+    ['Runs on', 'Your browser, on every CPU core', 'A Vercel function'],
+    ['Download', 'About 390 MB, once', 'None'],
     ['Image leaves device', 'No', 'Yes, over HTTPS'],
     ['First run', 'One-time model download', 'Instant'],
-    ['Default when', 'WebGPU is available', 'WebGPU is unavailable'],
+    ['Default', 'Yes', 'Switch to it any time'],
 ];
 
 export const PRIVACY: Array<[string, string]> = [
-    ['Local comes first', 'With WebGPU, the model runs on your machine and the image stays there.'],
+    ['Local comes first', 'The model runs on your machine and the image stays there.'],
     ['Cloud is a fallback', 'The cropped image goes over HTTPS to Claude and comes back as LaTeX.'],
     ['History lives here', 'Past conversions are kept in this browser’s IndexedDB until you clear them.'],
 ];

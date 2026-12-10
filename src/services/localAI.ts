@@ -1,76 +1,49 @@
+// talks to the local model in its web worker: one shared worker, requests matched to replies by id
 
-let worker: Worker | null = null;
-let statusCallback: (status: string) => void = () => {};
-let progressCallback: (progress: number) => void = () => {};
-// memoized so concurrent/repeated init calls share one in-flight (or completed) load
-let readyPromise: Promise<void> | null = null;
-
-const pendingRequests = new Map<string, {
+interface Pending {
     resolve: (value: string) => void;
     reject: (reason: Error) => void;
-}>();
+}
 
-function ensureWorker(): Worker {
+let worker: Worker | null = null;
+let onProgress: (percent: number) => void = () => {};
+// shared so concurrent and repeated init calls wait on the same load
+let ready: Promise<void> | null = null;
+const pending = new Map<string, Pending>();
+
+function getWorker(): Worker {
     if (worker) return worker;
+    worker = new Worker(new URL('./ocr-worker.ts', import.meta.url), { type: 'module' });
+    worker.onmessage = ({ data }) => {
+        const { status, id, result, message, progress } = data;
+        if (status === 'download_progress') onProgress(progress);
 
-    worker = new Worker(new URL('./ocr-worker.ts', import.meta.url), {
-        type: 'module'
-    });
-
-    worker.onmessage = (event) => {
-        const { status, message, result, progress, id } = event.data;
-
-        if (status === 'download_progress') {
-            progressCallback(progress);
-        }
-
-        statusCallback(message || status);
-
-        if (id && pendingRequests.has(id)) {
-            const pending = pendingRequests.get(id)!;
-            pendingRequests.delete(id);
-            if (status === 'success' || status === 'ready') {
-                pending.resolve(result);
-            } else if (status === 'error') {
-                pending.reject(new Error(message));
-            }
-        }
+        const request = id && pending.get(id);
+        if (!request) return;
+        pending.delete(id);
+        if (status === 'error') request.reject(new Error(message));
+        else request.resolve(result);
     };
-
     return worker;
 }
 
-// resolves once the model is loaded and ready to run - safe to call repeatedly,
-// callers always await this before sending 'process' so the worker never races
-// itself into loading the model twice on first use
-export const initLocalAI = (onStatusChange?: (status: string) => void, onProgress?: (progress: number) => void): Promise<void> => {
-    if (onStatusChange) statusCallback = onStatusChange;
-    if (onProgress) progressCallback = onProgress;
-
-    const w = ensureWorker();
-
-    if (!readyPromise) {
-        readyPromise = new Promise<void>((resolve, reject) => {
-            const id = crypto.randomUUID();
-            pendingRequests.set(id, {
-                resolve: () => resolve(),
-                reject: (err) => {
-                    readyPromise = null; // allow a retry instead of staying stuck on one failure
-                    reject(err);
-                },
-            });
-            w.postMessage({ type: 'init', id });
-        });
-    }
-
-    return readyPromise;
-};
-
-export const convertImageLocally = (imageDataUrl: string): Promise<string> => {
+function request(message: Record<string, unknown>): Promise<string> {
     return new Promise((resolve, reject) => {
-        const w = ensureWorker();
         const id = crypto.randomUUID();
-        pendingRequests.set(id, { resolve, reject });
-        w.postMessage({ type: 'process', id, image: imageDataUrl });
+        pending.set(id, { resolve, reject });
+        getWorker().postMessage({ ...message, id });
     });
-};
+}
+
+// resolves once the model is loaded. callers await it before converting, so a conversion never
+// races the first download into loading the model twice; a failed load can be retried
+export function initLocalAI(progress?: (percent: number) => void): Promise<void> {
+    if (progress) onProgress = progress;
+    ready ??= request({ type: 'init' }).then(
+        () => undefined,
+        (err) => { ready = null; throw err; },
+    );
+    return ready;
+}
+
+export const convertImageLocally = (image: string): Promise<string> => request({ type: 'process', image });

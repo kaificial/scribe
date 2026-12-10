@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import { thresholdPixels, findContentBoundingBox, computeScaledDimensions } from './imageProcessing';
+import { thresholdPixels, findInkBoundingBox, computeScaledDimensions } from './imageProcessing';
 
 describe('thresholdPixels', () => {
     it('turns dark pixels pure black and light pixels pure white', () => {
@@ -28,39 +28,6 @@ describe('thresholdPixels', () => {
     });
 });
 
-describe('findContentBoundingBox', () => {
-    function makeBuffer(width: number, height: number, opaquePixels: [number, number][]) {
-        const data = new Uint8ClampedArray(width * height * 4); // alpha 0 everywhere by default
-        for (const [x, y] of opaquePixels) {
-            data[(y * width + x) * 4 + 3] = 255;
-        }
-        return { data, width, height };
-    }
-
-    it('returns null when the canvas is fully transparent (nothing drawn)', () => {
-        const buffer = makeBuffer(20, 20, []);
-        expect(findContentBoundingBox(buffer)).toBeNull();
-    });
-
-    it('finds a tight box around a single opaque pixel, padded and clamped to the image', () => {
-        const buffer = makeBuffer(100, 100, [[50, 50]]);
-        const box = findContentBoundingBox(buffer, 10);
-        expect(box).toEqual({ minX: 40, minY: 40, maxX: 60, maxY: 60 });
-    });
-
-    it('clamps padding at the image edges instead of going negative or out of bounds', () => {
-        const buffer = makeBuffer(30, 30, [[0, 0], [29, 29]]);
-        const box = findContentBoundingBox(buffer, 40);
-        expect(box).toEqual({ minX: 0, minY: 0, maxX: 30, maxY: 30 });
-    });
-
-    it('spans multiple scattered marks', () => {
-        const buffer = makeBuffer(100, 100, [[10, 10], [80, 60]]);
-        const box = findContentBoundingBox(buffer, 0);
-        expect(box).toEqual({ minX: 10, minY: 10, maxX: 80, maxY: 60 });
-    });
-});
-
 describe('computeScaledDimensions', () => {
     it('leaves dimensions unchanged when already within maxDim', () => {
         expect(computeScaledDimensions(300, 200, 512)).toEqual({ width: 300, height: 200 });
@@ -78,5 +45,30 @@ describe('computeScaledDimensions', () => {
     it('downscales a portrait image correctly', () => {
         // 400x2000 -> ratio 512/2000 = 0.256 -> width = floor(400*0.256) = 102
         expect(computeScaledDimensions(400, 2000, 512)).toEqual({ width: 102, height: 512 });
+    });
+});
+
+describe('findInkBoundingBox', () => {
+    // an opaque white image with dark pixels at the given points
+    const image = (w: number, h: number, dark: Array<[number, number]>) => {
+        const data = new Uint8ClampedArray(w * h * 4).fill(255);
+        for (const [x, y] of dark) data.set([0, 0, 0, 255], (y * w + x) * 4);
+        return { data, width: w, height: h };
+    };
+
+    it('finds the ink in an opaque image', () => {
+        const ink: Array<[number, number]> = [];
+        for (let x = 3; x <= 8; x++) { ink.push([x, 4]); ink.push([x, 6]); }
+        expect(findInkBoundingBox(image(20, 10, ink))).toEqual({ minX: 3, minY: 4, maxX: 9, maxY: 7 });
+    });
+
+    it('ignores a lone speck', () => {
+        const ink: Array<[number, number]> = [[0, 0]];
+        for (let x = 3; x <= 8; x++) { ink.push([x, 4]); ink.push([x, 5]); }
+        expect(findInkBoundingBox(image(20, 10, ink))).toEqual({ minX: 3, minY: 4, maxX: 9, maxY: 6 });
+    });
+
+    it('returns null for a blank page', () => {
+        expect(findInkBoundingBox(image(5, 5, []))).toBeNull();
     });
 });

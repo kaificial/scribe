@@ -1,84 +1,85 @@
-import path from 'path';
+import type { ServerResponse } from 'node:http';
 import { loadEnv, type Plugin } from 'vite';
 import { defineConfig } from 'vitest/config';
 import react from '@vitejs/plugin-react';
 
-// Runs the /api/convert Vercel function locally under `vite dev`, so Cloud AI
-// mode works out of the box with `npm run dev` instead of silently 404ing and
-// requiring a separate `vercel dev` process. Vercel's own routing handles
-// /api/* in production/preview deploys - this plugin only touches the dev server.
+// cross-origin isolation lets onnx runtime run the local model on every cpu core
+// (shared-memory wasm threads); credentialless keeps cross-origin fonts and model downloads working.
+// production sends the same pair from vercel.json
+const ISOLATION_HEADERS = {
+    'Cross-Origin-Opener-Policy': 'same-origin',
+    'Cross-Origin-Embedder-Policy': 'credentialless',
+};
+
+interface DevVercelResponse extends ServerResponse {
+    status(code: number): DevVercelResponse;
+    json(data: unknown): void;
+}
+
+// gives node's response the express-style status().json() that the vercel handler calls
+function asVercelResponse(res: ServerResponse): DevVercelResponse {
+    const vres = res as DevVercelResponse;
+    vres.status = (code) => {
+        res.statusCode = code;
+        return vres;
+    };
+    vres.json = (data) => {
+        res.setHeader('Content-Type', 'application/json');
+        res.end(JSON.stringify(data));
+    };
+    return vres;
+}
+
+// serves the /api/convert vercel function under `vite dev`, so cloud mode works with
+// `npm run dev` alone. in production vercel routes /api/* itself
 function vercelApiDevPlugin(): Plugin {
-  return {
-    name: 'vercel-api-dev',
-    apply: 'serve',
-    config(_, { mode }) {
-      // vite only puts VITE_-prefixed vars into process.env by default; the
-      // handler reads process.env.ANTHROPIC_API_KEY directly (like Vercel does),
-      // so pull every var from .env* files in ourselves.
-      const env = loadEnv(mode, process.cwd(), '');
-      for (const [key, value] of Object.entries(env)) {
-        if (process.env[key] === undefined) process.env[key] = value;
-      }
-    },
-    configureServer(server) {
-      server.middlewares.use('/api/convert', async (req, res, next) => {
-        if (req.method !== 'POST' && req.method !== 'OPTIONS') {
-          next();
-          return;
-        }
+    return {
+        name: 'vercel-api-dev',
+        apply: 'serve',
+        config(_, { mode }) {
+            // vite only exposes VITE_-prefixed vars; the handler reads process.env directly, as on vercel
+            for (const [key, value] of Object.entries(loadEnv(mode, process.cwd(), ''))) {
+                process.env[key] ??= value;
+            }
+        },
+        configureServer(server) {
+            server.middlewares.use('/api/convert', async (req, res, next) => {
+                if (req.method !== 'POST' && req.method !== 'OPTIONS') return next();
 
-        const chunks: Buffer[] = [];
-        for await (const chunk of req) chunks.push(chunk as Buffer);
-        const raw = Buffer.concat(chunks).toString('utf-8');
+                const chunks: Buffer[] = [];
+                for await (const chunk of req) chunks.push(chunk as Buffer);
+                let body: unknown = {};
+                try {
+                    body = JSON.parse(Buffer.concat(chunks).toString('utf-8') || '{}');
+                } catch {
+                    // the handler validates the payload and answers with a proper error
+                }
+                Object.assign(req, { body });
 
-        let body: unknown = {};
-        try {
-          body = raw ? JSON.parse(raw) : {};
-        } catch {
-          // leave body as {} - the handler validates the payload and responds with a proper error
-        }
-        (req as typeof req & { body?: unknown }).body = body;
-
-        const devRes = res as typeof res & {
-          status?: (code: number) => typeof res;
-          json?: (data: unknown) => void;
-        };
-        devRes.status = (code: number) => {
-          res.statusCode = code;
-          return res;
-        };
-        devRes.json = (data: unknown) => {
-          res.setHeader('Content-Type', 'application/json');
-          res.end(JSON.stringify(data));
-        };
-
-        try {
-          const mod = await server.ssrLoadModule('/api/convert.ts');
-          await mod.default(req, devRes);
-        } catch (err) {
-          console.error('[dev] /api/convert crashed:', err);
-          res.statusCode = 500;
-          res.setHeader('Content-Type', 'application/json');
-          res.end(JSON.stringify({ error: 'Internal error in dev API handler.' }));
-        }
-      });
-    },
-  };
+                try {
+                    const { default: handler } = await server.ssrLoadModule('/api/convert.ts');
+                    await handler(req, asVercelResponse(res));
+                } catch (err) {
+                    console.error('[dev] /api/convert crashed:', err);
+                    asVercelResponse(res).status(500).json({ error: 'Internal error in dev API handler.' });
+                }
+            });
+        },
+    };
 }
 
 export default defineConfig({
-  server: {
-    port: 3000,
-    host: '0.0.0.0',
-  },
-  plugins: [react(), vercelApiDevPlugin()],
-  resolve: {
-    alias: {
-      '@': path.resolve(__dirname, './src'),
-    }
-  },
-  test: {
-    environment: 'jsdom',
-    include: ['src/**/*.test.{ts,tsx}', 'api/**/*.test.ts'],
-  },
+    server: {
+        port: 3000,
+        host: '0.0.0.0',
+        headers: ISOLATION_HEADERS,
+    },
+    preview: {
+        headers: ISOLATION_HEADERS,
+    },
+    plugins: [react(), vercelApiDevPlugin()],
+    test: {
+        environment: 'jsdom',
+        include: ['src/**/*.test.{ts,tsx}', 'api/**/*.test.ts'],
+    },
 });
