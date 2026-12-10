@@ -1,39 +1,37 @@
-import React, { useRef, useEffect, type RefObject } from 'react';
+import { useEffect, useRef, type ChangeEvent } from 'react';
 
-export function useImageInput(onImage: (dataUrl: string) => void): {
-    fileInputRef: RefObject<HTMLInputElement | null>;
-    onFileChange: React.ChangeEventHandler<HTMLInputElement>;
-} {
+// every way an image can arrive (file picker, drop, paste) ends up as a data url passed to onImage
+export function useImageInput(onImage: (dataUrl: string) => void) {
     const fileInputRef = useRef<HTMLInputElement>(null);
+    const onImageRef = useRef(onImage);
+    onImageRef.current = onImage;
 
-    function readFileAsDataUrl(blob: Blob): void {
+    const readFile = (file: Blob) => {
         const reader = new FileReader();
-        reader.onload = (e) => {
-            const dataUrl = e.target?.result as string;
-            if (dataUrl) onImage(dataUrl);
+        reader.onload = () => {
+            if (typeof reader.result === 'string') onImageRef.current(reader.result);
         };
-        reader.readAsDataURL(blob);
-    }
+        reader.readAsDataURL(file);
+    };
 
-    const onFileChange: React.ChangeEventHandler<HTMLInputElement> = (e: React.ChangeEvent<HTMLInputElement>) => {
+    const onFileChange = (e: ChangeEvent<HTMLInputElement>) => {
         const file = e.target.files?.[0];
-        if (file) readFileAsDataUrl(file);
+        if (file) readFile(file);
+    };
+
+    const resetFileInput = () => {
+        if (fileInputRef.current) fileInputRef.current.value = '';
     };
 
     useEffect(() => {
         const onPaste = (e: ClipboardEvent) => {
-            const items = e.clipboardData?.items;
-            if (!items) return;
-            for (let i = 0; i < items.length; i++) {
-                if (items[i].type.indexOf('image') !== -1) {
-                    const blob = items[i].getAsFile();
-                    if (blob) { readFileAsDataUrl(blob); break; }
-                }
-            }
+            const item = [...(e.clipboardData?.items ?? [])].find((i) => i.type.startsWith('image/'));
+            const file = item?.getAsFile();
+            if (file) readFile(file);
         };
         window.addEventListener('paste', onPaste);
         return () => window.removeEventListener('paste', onPaste);
-    }, [onImage]);
+    }, []);
 
-    return { fileInputRef, onFileChange };
+    return { fileInputRef, onFileChange, readFile, resetFileInput };
 }

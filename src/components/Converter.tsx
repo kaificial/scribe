@@ -1,79 +1,22 @@
 import { useEffect, useRef, useState } from 'react';
 import katex from 'katex';
 import { useOcrWorker } from '../hooks/useOcrWorker';
-import { useCanvasHistory } from '../hooks/useCanvasHistory';
+import { useSketch } from '../hooks/useSketch';
 import { useImageInput } from '../hooks/useImageInput';
-import { useWebGPU } from '../hooks/useWebGPU';
+import { isRecognitionFailure, stripMathDelimiters } from '../services/sanitizeLatex';
+import { normalizeUpload, rasterizeStrokes, shrinkUpload } from '../utils/prepareImage';
 import type { HistoryItem, ProcessingMode } from '../types';
-import { thresholdPixels, findContentBoundingBox, computeScaledDimensions } from '../utils/imageProcessing';
-import { Canvas } from './Canvas';
+import { Canvas, type Tool } from './Canvas';
 import { ConfirmDialog } from './ConfirmDialog';
 
 type Phase = 'idle' | 'processing' | 'result';
-const MAX_DIM = 512;
 
 const MODE_NOTE: Record<ProcessingMode, string> = {
     local: 'Private. Runs in your browser, and the first run downloads the model.',
     cloud: 'Fast on any device. The image is sent to Claude over HTTPS.',
 };
 
-// strip math delimiters so katex gets the bare expression
-function stripMathDelimiters(latex: string) {
-    return latex
-        .replace(/^(\$\$|\$|\\\[|\\\()/, '')
-        .replace(/(\$\$|\$|\\\]|\\\))$/, '')
-        .trim();
-}
-
-// downscale to keep the payload small
-function resizeImage(dataUrl: string, maxDim = MAX_DIM): Promise<string> {
-    return new Promise((resolve) => {
-        const img = new Image();
-        img.onload = () => {
-            const { width, height } = computeScaledDimensions(img.width, img.height, maxDim);
-            if (width === img.width && height === img.height) return resolve(dataUrl);
-            const canvas = document.createElement('canvas');
-            canvas.width = width;
-            canvas.height = height;
-            const ctx = canvas.getContext('2d');
-            if (!ctx) return resolve(dataUrl);
-            ctx.fillStyle = '#FFFFFF';
-            ctx.fillRect(0, 0, width, height);
-            ctx.drawImage(img, 0, 0, width, height);
-            resolve(canvas.toDataURL('image/png'));
-        };
-        img.src = dataUrl;
-    });
-}
-
-// crop to the ink, scale to MAX_DIM, then threshold to black and white
-function cropDrawing(canvas: HTMLCanvasElement): string | null {
-    const ctx = canvas.getContext('2d', { willReadFrequently: true });
-    if (!ctx) return null;
-    const bbox = findContentBoundingBox(ctx.getImageData(0, 0, canvas.width, canvas.height), 40);
-    if (!bbox) return null;
-    const cw = bbox.maxX - bbox.minX, ch = bbox.maxY - bbox.minY;
-    const { width, height } = computeScaledDimensions(cw, ch, MAX_DIM);
-    const out = document.createElement('canvas');
-    out.width = width; out.height = height;
-    const o = out.getContext('2d', { willReadFrequently: true });
-    if (!o) return null;
-    o.fillStyle = '#FFFFFF';
-    o.fillRect(0, 0, width, height);
-    o.drawImage(canvas, bbox.minX, bbox.minY, cw, ch, 0, 0, width, height);
-    const data = o.getImageData(0, 0, width, height);
-    thresholdPixels(data.data);
-    o.putImageData(data, 0, 0);
-    return out.toDataURL('image/png');
-}
-
-function hasInk(canvas: HTMLCanvasElement | null) {
-    const ctx = canvas?.getContext('2d', { willReadFrequently: true });
-    if (!canvas || !ctx) return false;
-    const d = ctx.getImageData(0, 0, canvas.width, canvas.height).data;
-    for (let i = 3; i < d.length; i += 16) if (d[i] > 0) return true;
-    return false;
-}
+const COPIED_FEEDBACK_MS = 1400;
 
 // ask once per mode before its first run
 const confirmedKey = (mode: ProcessingMode) => `scribe:confirmed:${mode}`;
@@ -89,60 +32,36 @@ interface Props {
 }
 
 export function Converter({ onConverted }: Props) {
-    const webgpu = useWebGPU();
     const [mode, setMode] = useState<ProcessingMode>('local');
-    useEffect(() => {
-        if (!webgpu.loading && !webgpu.supported) setMode('cloud');
-    }, [webgpu.loading, webgpu.supported]);
-    const localUnavailable = webgpu.supported === false;
 
     const ocr = useOcrWorker(mode);
-    const canvasRef = useRef<HTMLCanvasElement>(null);
-    const canvasHistory = useCanvasHistory(canvasRef);
-    // snapshot the blank sheet so the first stroke can be undone
-    const primed = useRef(false);
+    const sketch = useSketch();
 
     const [phase, setPhase] = useState<Phase>('idle');
     const [latex, setLatex] = useState('');
     const [error, setError] = useState<string | null>(null);
-    const [isEraser, setIsEraser] = useState(false);
+    const [tool, setTool] = useState<Tool>('pen');
     const [strokeSize, setStrokeSize] = useState(4);
-    const [inked, setInked] = useState(false);
     const [elapsed, setElapsed] = useState<number | null>(null);
     const [upload, setUpload] = useState<string | null>(null);
     const [pending, setPending] = useState<string | null>(null);
     const [copied, setCopied] = useState(false);
 
     const busy = phase === 'processing';
-    const ready = (inked || upload !== null) && !busy;
+    const ready = (sketch.inked || upload !== null) && !busy;
 
-    const onImage = async (dataUrl: string) => {
+    const imageInput = useImageInput(async (dataUrl) => {
         if (busy) return;
         setError(null);
-        setUpload(await resizeImage(dataUrl));
-    };
-    const imageInput = useImageInput(onImage);
-    const onDropFile = (file: File) => {
-        const reader = new FileReader();
-        reader.onload = () => typeof reader.result === 'string' && onImage(reader.result);
-        reader.readAsDataURL(file);
-    };
+        setUpload(await shrinkUpload(dataUrl));
+    });
 
     const clear = () => {
-        const canvas = canvasRef.current;
-        const ctx = canvas?.getContext('2d', { willReadFrequently: true });
-        if (canvas && ctx) {
-            ctx.clearRect(0, 0, canvas.width, canvas.height);
-            canvasHistory.save();
-        }
-        if (imageInput.fileInputRef.current) imageInput.fileInputRef.current.value = '';
+        sketch.clear();
+        imageInput.resetFileInput();
         setUpload(null);
-        setInked(false);
         setError(null);
     };
-
-    const undo = () => { canvasHistory.undo(); setInked(hasInk(canvasRef.current)); };
-    const redo = () => { canvasHistory.redo(); setInked(hasInk(canvasRef.current)); };
 
     const run = async (image: string) => {
         setPending(null);
@@ -153,11 +72,13 @@ export function Converter({ onConverted }: Props) {
         try {
             // load the local model first so the request doesn't race the download
             if (mode === 'local') await ocr.init();
-            const result = await ocr.convert(image);
+            // the local model needs uploads in its training shape; drawings are rendered that way already
+            const input = mode === 'local' && image === upload ? await normalizeUpload(image) : image;
+            const result = await ocr.convert(input);
             setElapsed((performance.now() - t0) / 1000);
             setLatex(result);
             setPhase('result');
-            if (result && !result.includes('failed') && !result.includes('unclear')) {
+            if (result && !isRecognitionFailure(result)) {
                 onConverted({ id: crypto.randomUUID(), latex: result, timestamp: Date.now(), image });
             }
         } catch (err: unknown) {
@@ -167,7 +88,7 @@ export function Converter({ onConverted }: Props) {
     };
 
     const convert = () => {
-        const image = upload ?? (canvasRef.current ? cropDrawing(canvasRef.current) : null);
+        const image = upload ?? rasterizeStrokes(sketch.strokes);
         if (!image) { setError('Draw something first, or add an image.'); return; }
         if (isConfirmed(mode)) run(image);
         else setPending(image);
@@ -185,39 +106,38 @@ export function Converter({ onConverted }: Props) {
     const copy = async () => {
         await navigator.clipboard.writeText(latex);
         setCopied(true);
-        setTimeout(() => setCopied(false), 1400);
+        setTimeout(() => setCopied(false), COPIED_FEEDBACK_MS);
     };
 
     const downloading = mode === 'local' && ocr.progress > 0 && ocr.progress < 100;
 
     return (
-        <section id="convert" className="scroll-mt-24" aria-labelledby="convert-title">
+        <section id="convert" className="card scroll-mt-24 overflow-hidden" aria-labelledby="convert-title">
             {/* header */}
-            <div className="flex flex-wrap items-center justify-between gap-x-6 gap-y-3">
-                <h2 id="convert-title" className="text-[15px] font-medium">Convert</h2>
-                <div className="flex items-center gap-3 text-[13px]">
-                    <span className="text-muted">Run on</span>
-                    <div className="seg-group" role="group" aria-label="Where to run">
-                        <button
-                            aria-pressed={mode === 'local'}
-                            disabled={localUnavailable || busy}
-                            title={localUnavailable ? 'WebGPU is not supported in this browser' : undefined}
-                            onClick={() => setMode('local')}
-                        >This device</button>
-                        <button aria-pressed={mode === 'cloud'} disabled={busy} onClick={() => setMode('cloud')}>Cloud</button>
+            <div className="px-5 sm:px-6 pt-5 pb-4">
+                <div className="flex flex-wrap items-center justify-between gap-x-6 gap-y-3">
+                    <div>
+                        <p className="eyebrow">Step 1</p>
+                        <h2 id="convert-title" className="mt-1 text-[18px] font-semibold tracking-[-0.01em]">Draw or drop your math</h2>
+                    </div>
+                    <div className="flex items-center gap-3 text-[13px]">
+                        <span className="text-muted">Run on</span>
+                        <div className="seg-group" role="group" aria-label="Where to run">
+                            <button aria-pressed={mode === 'local'} disabled={busy} onClick={() => setMode('local')}>This device</button>
+                            <button aria-pressed={mode === 'cloud'} disabled={busy} onClick={() => setMode('cloud')}>Cloud</button>
+                        </div>
                     </div>
                 </div>
+                <p className="mt-2 text-[13px] text-muted sm:text-right">{MODE_NOTE[mode]}</p>
             </div>
-            <p className="mt-1.5 text-[13px] text-muted sm:text-right">
-                {localUnavailable ? 'This browser doesn’t support WebGPU, so Scribe uses the cloud.' : MODE_NOTE[mode]}
-            </p>
 
             {/* tools */}
-            <div className="mt-5 mb-2.5 flex flex-wrap items-center justify-between gap-x-5 gap-y-2 text-[13px]">
+            <div className="card-bar border-y px-5 sm:px-6 py-2.5 flex flex-wrap items-center justify-between gap-x-5 gap-y-2 text-[13px]">
                 <div className="flex items-center gap-5">
                     <div className="seg-group" role="group" aria-label="Tool">
-                        <button aria-pressed={!isEraser} onClick={() => setIsEraser(false)}>Pen</button>
-                        <button aria-pressed={isEraser} onClick={() => setIsEraser(true)}>Eraser</button>
+                        <button aria-pressed={tool === 'pen'} onClick={() => setTool('pen')}>Pen</button>
+                        <button aria-pressed={tool === 'eraser'} onClick={() => setTool('eraser')}>Eraser</button>
+                        <button aria-pressed={tool === 'pan'} onClick={() => setTool('pan')} title="Drag to move around the board. Or hold Space.">Pan</button>
                     </div>
                     <label className="flex items-center gap-2.5 text-muted">
                         Size
@@ -230,44 +150,45 @@ export function Converter({ onConverted }: Props) {
                     </label>
                 </div>
                 <div className="flex items-center gap-4 text-muted">
-                    <button className="link" onClick={undo} disabled={!canvasHistory.canUndo || !!upload}>Undo</button>
-                    <button className="link" onClick={redo} disabled={!canvasHistory.canRedo || !!upload}>Redo</button>
-                    <button className="link" onClick={clear} disabled={!inked && !upload}>Clear</button>
+                    <button className="link" onClick={sketch.undo} disabled={!sketch.canUndo || !!upload}>Undo</button>
+                    <button className="link" onClick={sketch.redo} disabled={!sketch.canRedo || !!upload}>Redo</button>
+                    <button className="link" onClick={clear} disabled={!sketch.inked && !upload}>Clear</button>
                 </div>
             </div>
 
-            {/* sheet */}
-            <Canvas
-                canvasRef={canvasRef}
-                isEraser={isEraser}
-                strokeSize={strokeSize}
-                overlay={upload}
-                empty={!inked}
-                onStrokeStart={() => { if (!primed.current) { canvasHistory.save(); primed.current = true; } }}
-                onStrokeEnd={() => { canvasHistory.save(); setInked(true); setError(null); }}
-                onDropFile={onDropFile}
-            />
+            {/* board */}
+            <div className="px-5 sm:px-6 pt-5 pb-5">
+                <Canvas
+                    strokes={sketch.strokes}
+                    tool={tool}
+                    strokeSize={strokeSize}
+                    overlay={upload}
+                    empty={!sketch.inked}
+                    onStroke={(s) => { sketch.add(s); setError(null); }}
+                    onDropFile={imageInput.readFile}
+                />
 
-            <div className="mt-3 flex items-center justify-between gap-4">
-                <label className="link text-[13px] text-muted cursor-pointer">
-                    <input ref={imageInput.fileInputRef} type="file" accept="image/*" className="sr-only" onChange={imageInput.onFileChange} />
-                    {upload ? 'Choose a different image' : 'Upload an image instead'}
-                </label>
-                <button className="btn btn-lg" onClick={convert} disabled={!ready}>
-                    {busy ? 'Converting…' : <>Convert to LaTeX <span aria-hidden="true">→</span></>}
-                </button>
+                <div className="mt-4 flex items-center justify-between gap-4">
+                    <label className="link text-[13px] text-muted cursor-pointer underline decoration-faint underline-offset-4">
+                        <input ref={imageInput.fileInputRef} type="file" accept="image/*" className="sr-only" onChange={imageInput.onFileChange} />
+                        {upload ? 'Choose a different image' : 'Upload an image instead'}
+                    </label>
+                    <button className="btn btn-lg" onClick={convert} disabled={!ready}>
+                        {busy ? 'Converting…' : <>Convert to LaTeX <span aria-hidden="true">→</span></>}
+                    </button>
+                </div>
+                {error && <p className="mt-2 text-right text-[13px] text-danger" role="alert">{error}</p>}
             </div>
-            {error && <p className="mt-2 text-right text-[13px] text-[#a1402b]" role="alert">{error}</p>}
 
             {/* result */}
-            <div className="mt-8 pt-5 border-t border-line text-[13px]">
+            <div className="card-bar border-t px-5 sm:px-6 pt-4 pb-5 text-[13px]">
                 <div className="flex items-baseline justify-between">
-                    <span className="text-muted">Result</span>
+                    <span className="eyebrow">Step 2 · Result</span>
                     {phase === 'result' && elapsed !== null && <span className="text-faint tabular-nums">Converted in {elapsed.toFixed(1)} s</span>}
                 </div>
 
                 <div className={`mt-2.5 grid grid-cols-1 gap-4 ${phase === 'result' ? 'md:grid-cols-2' : ''}`}>
-                    <div className="bg-sheet min-h-[132px] p-4 flex flex-col items-center justify-center text-center overflow-auto" aria-live="polite">
+                    <div className="bg-white text-ink border border-edge rounded-lg min-h-[132px] p-4 flex flex-col items-center justify-center text-center overflow-auto" aria-live="polite">
                         {phase === 'idle' && <span className="text-muted">Your equation will appear here.</span>}
                         {phase === 'processing' && (
                             <div className="w-full max-w-[320px]">
@@ -290,10 +211,10 @@ export function Converter({ onConverted }: Props) {
                                 onChange={(e) => setLatex(e.target.value)}
                                 spellCheck={false}
                                 aria-label="LaTeX, editable"
-                                className="flex-1 min-h-[88px] w-full p-3 bg-transparent border border-line font-mono text-[12px] leading-relaxed text-ink resize-none focus:outline-none focus:border-ink/40"
+                                className="flex-1 min-h-[88px] w-full p-3 bg-white rounded-lg border border-edge font-mono text-[12px] leading-relaxed text-ink resize-none focus:outline-none focus:border-ink/40"
                             />
                             <div className="mt-2 flex items-center justify-between gap-4">
-                                <span className="text-faint">Edit the LaTeX and the preview follows.</span>
+                                <span className="min-w-0 text-faint">Edit the LaTeX and the preview follows.</span>
                                 <button className="btn" onClick={copy}>{copied ? 'Copied ✓' : 'Copy LaTeX'}</button>
                             </div>
                         </div>
