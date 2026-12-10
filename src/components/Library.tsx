@@ -25,24 +25,25 @@ export function Library({ items, onDelete, onClearAll }: Props) {
     };
 
     return (
-        <section id="library" className="scroll-mt-24" aria-label="Library">
-            <div className="flex items-center gap-1.5 text-[15px]" role="tablist">
-                {TABS.map(([t, label], i) => (
-                    <span key={t} className="flex items-center gap-1.5">
-                        {i > 0 && <span className="text-faint" aria-hidden="true">/</span>}
+        <section id="library" className="card scroll-mt-24 overflow-hidden" aria-label="Library">
+            <div className="px-5 sm:px-6 pt-4 flex items-end justify-between gap-4 border-b border-edge">
+                <div className="flex items-center gap-5 text-[14px]" role="tablist">
+                    {TABS.map(([t, label]) => (
                         <button
+                            key={t}
                             role="tab"
                             aria-selected={tab === t}
                             onClick={() => setTab(t)}
-                            className={tab === t ? 'text-ink' : 'text-muted hover:text-ink transition-colors'}
+                            className={`-mb-px pb-3 border-b-2 transition-colors ${tab === t ? 'border-ink text-ink font-medium' : 'border-transparent text-muted hover:text-ink'}`}
                         >
                             {label}
+                            {t === 'history' && items.length > 0 && <span className="ml-1.5 text-faint tabular-nums">{items.length}</span>}
                         </button>
-                    </span>
-                ))}
+                    ))}
+                </div>
             </div>
 
-            <ul className="mt-4 text-[15px]" role="tabpanel">
+            <ul className="px-5 sm:px-6 py-2 text-[15px] divide-y divide-line" role="tabpanel">
                 {tab === 'history' && (
                     items.length === 0 ? (
                         <li className="row text-muted">Nothing yet. Your conversions will show up here.</li>

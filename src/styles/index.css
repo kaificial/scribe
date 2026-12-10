@@ -5,7 +5,7 @@
 @tailwind utilities;
 
 @layer base {
-  body { background: #FDFCF9; color: #1C1B19; }
+  body { background: #FFFFFF; color: #1C1B19; }
   ::selection { background: #1C1B19; color: #FDFCF9; }
   :focus-visible { outline: 1px solid #1C1B19; outline-offset: 3px; }
   button:disabled { cursor: not-allowed; }
@@ -20,12 +20,69 @@
 }
 
 @layer components {
-  /* warm grey sheet with a faint texture */
-  .sheet {
-    background-color: #EFECE6;
+  /* light raised surface: warm grey so it lifts off the white graph-paper page */
+  .card {
+    background: #F6F5F1;
+    border: 1px solid #E0DCD3;
+    border-radius: 14px;
+    box-shadow:
+      0 1px 0 rgba(255, 255, 255, 0.9) inset,
+      0 1px 2px rgba(28, 27, 25, 0.05),
+      0 20px 44px -22px rgba(28, 27, 25, 0.22);
+  }
+  .card-bar {
+    background: #EFEDE7;
+    border-color: #E0DCD3;
+  }
+
+  /* the drawing board: the same even graph paper as the page background (InteractiveBackground),
+     a touch stronger to read on white; size and offset follow the zoom (set inline) */
+  .board {
+    background-color: #FFFFFF;
     background-image:
-      repeating-linear-gradient(0deg, rgba(28, 27, 25, 0.025) 0 1px, transparent 1px 3px),
-      repeating-linear-gradient(90deg, rgba(28, 27, 25, 0.025) 0 1px, transparent 1px 3px);
+      linear-gradient(to right, rgba(40, 60, 80, 0.08) 1px, transparent 1px),
+      linear-gradient(to bottom, rgba(40, 60, 80, 0.08) 1px, transparent 1px);
+    border: 1px solid #D6D1C6;
+    border-radius: 8px;
+    box-shadow: inset 0 1px 3px rgba(28, 27, 25, 0.06);
+    transition: border-color 160ms ease, box-shadow 160ms ease;
+  }
+  .board:hover { border-color: #BFB9AC; }
+  .board:focus-within {
+    border-color: #1C1B19;
+    box-shadow: inset 0 1px 3px rgba(28, 27, 25, 0.06), 0 0 0 3px rgba(28, 27, 25, 0.08);
+  }
+
+  /* zoom controls floating on the board */
+  .zoom-bar {
+    display: inline-flex;
+    align-items: center;
+    height: 30px;
+    padding: 0 2px;
+    background: rgba(255, 255, 255, 0.92);
+    border: 1px solid #E0DCD3;
+    border-radius: 7px;
+    box-shadow: 0 2px 8px -2px rgba(28, 27, 25, 0.15);
+    font-size: 12px;
+    color: #45433E;
+  }
+  .zoom-bar > button {
+    height: 24px;
+    min-width: 24px;
+    padding: 0 6px;
+    border-radius: 5px;
+    transition: background 160ms ease, color 160ms ease;
+  }
+  .zoom-bar > button:hover:not(:disabled) { background: #F0EEE9; color: #1C1B19; }
+  .zoom-bar > button:disabled { opacity: 0.35; }
+
+  /* small uppercase label */
+  .eyebrow {
+    font-family: 'IBM Plex Mono', ui-monospace, monospace;
+    font-size: 11px;
+    letter-spacing: 0.08em;
+    text-transform: uppercase;
+    color: #77746D;
   }
 
   .link { transition: color 160ms ease; }
@@ -36,8 +93,9 @@
   .seg-group {
     display: inline-flex;
     padding: 2px;
-    background: #EFECE6;
+    background: #ECE9E2;
     border-radius: 6px;
+    box-shadow: inset 0 0 0 1px #E2DED5;
   }
   .seg-group > button {
     height: 26px;
@@ -49,8 +107,8 @@
   .seg-group > button:hover:not(:disabled) { color: #1C1B19; }
   .seg-group > button[aria-pressed='true'] {
     color: #1C1B19;
-    background: #FDFCF9;
-    box-shadow: 0 0 0 1px #E3DFD7;
+    background: #FFFFFF;
+    box-shadow: 0 0 0 1px #D6D1C6, 0 1px 2px rgba(28, 27, 25, 0.08);
   }
   .seg-group > button:disabled:not([aria-pressed='true']) { opacity: 0.45; }
 
@@ -83,6 +141,8 @@
     color: #FDFCF9;
     background: #1C1B19;
     border-radius: 5px;
+    white-space: nowrap;
+    flex-shrink: 0;
     transition: background 160ms ease;
   }
   .btn:hover:not(:disabled) { background: #3A3834; }
@@ -101,7 +161,7 @@
 /* paper grain and vignette */
 .paper-texture {
   mix-blend-mode: multiply;
-  opacity: 0.55;
+  opacity: 0.18;
   background-image:
     url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='240' height='240'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='0.8' numOctaves='3' stitchTiles='stitch'/%3E%3CfeColorMatrix values='0 0 0 0 0.45 0 0 0 0 0.40 0 0 0 0 0.32 0 0 0 0.55 0'/%3E%3C/filter%3E%3Crect width='100%25' height='100%25' filter='url(%23n)'/%3E%3C/svg%3E"),
     url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='600' height='600'%3E%3Cfilter id='f'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='0.012 0.02' numOctaves='2' seed='4' stitchTiles='stitch'/%3E%3CfeColorMatrix values='0 0 0 0 0.60 0 0 0 0 0.52 0 0 0 0 0.40 0 0 0 0.25 0'/%3E%3C/filter%3E%3Crect width='100%25' height='100%25' filter='url(%23f)'/%3E%3C/svg%3E"),

@@ -1,6 +1,8 @@
-import { useEffect, useRef, type ElementType } from 'react';
+import { useEffect, useRef } from 'react';
 
 const FACE = 'Gloock';
+const INK: [number, number, number] = [0x1c, 0x1b, 0x19];
+const COVERAGE = 100; // alpha a block needs to count as ink (about 40%)
 
 interface Props {
     text: string;
@@ -8,15 +10,12 @@ interface Props {
     size: number;
     // block size in px, snapped to whole device pixels
     pixel: number;
-    // ink colour as #rrggbb
-    color?: string;
-    as?: ElementType;
     className?: string;
 }
 
 // serif drawn small on a canvas, thresholded and scaled up with nearest-neighbour
 // the text stays in the dom for screen readers, search and copy
-export function PixelHeading({ text, size, pixel, color = '#1C1B19', as: Tag = 'h1', className = '' }: Props) {
+export function PixelHeading({ text, size, pixel, className = '' }: Props) {
     const ref = useRef<HTMLCanvasElement>(null);
 
     useEffect(() => {
@@ -42,14 +41,12 @@ export function PixelHeading({ text, size, pixel, color = '#1C1B19', as: Tag = '
             ctx.fillStyle = '#000';
             ctx.fillText(text, pad, Math.round(s * 0.86));
 
-            // keep a block if about 40% of it is ink
+            // hard-edge every block: solid ink or nothing
             const img = ctx.getImageData(0, 0, w, h);
             const d = img.data;
-            const ink = [1, 3, 5].map((i) => parseInt(color.slice(i, i + 2), 16));
             for (let i = 0; i < d.length; i += 4) {
-                const on = d[i + 3] > 100;
-                d[i] = ink[0]; d[i + 1] = ink[1]; d[i + 2] = ink[2];
-                d[i + 3] = on ? 255 : 0;
+                d.set(INK, i);
+                d[i + 3] = d[i + 3] > COVERAGE ? 255 : 0;
             }
             ctx.putImageData(img, 0, 0);
             c.style.width = `${w * block}px`;
@@ -57,12 +54,12 @@ export function PixelHeading({ text, size, pixel, color = '#1C1B19', as: Tag = '
         });
 
         return () => { cancelled = true; };
-    }, [text, size, pixel, color]);
+    }, [text, size, pixel]);
 
     return (
-        <Tag className={`leading-none ${className}`}>
+        <h1 className={`leading-none ${className}`}>
             <span className="sr-only">{text}</span>
             <canvas ref={ref} aria-hidden="true" className="block max-w-full" style={{ imageRendering: 'pixelated', height: size * 1.08 }} />
-        </Tag>
+        </h1>
     );
 }
