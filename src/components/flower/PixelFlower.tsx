@@ -182,6 +182,9 @@ export function PixelFlower({ className = '' }: Props) {
             canvas.height = ROWS * c;
             canvas.style.width = `${canvas.width / dpr}px`;
             canvas.style.height = `${canvas.height / dpr}px`;
+            // each sprite leaves a gap below it; pull the canvas down by that much so the
+            // stem's last row lands exactly on the bottom edge of the box
+            canvas.style.marginBottom = `${-Math.max(1, Math.round(c / 7)) / dpr}px`;
             atlas = buildAtlas(c);
             if (still) draw(Infinity);
         };
@@ -200,7 +203,7 @@ export function PixelFlower({ className = '' }: Props) {
     }, []);
 
     return (
-        <div ref={boxRef} className={`flex items-center justify-center select-none pointer-events-none ${className}`} aria-hidden="true">
+        <div ref={boxRef} className={`flex items-end justify-center select-none pointer-events-none ${className}`} aria-hidden="true">
             <canvas ref={canvasRef} className="block" style={{ imageRendering: 'pixelated' }} />
         </div>
     );

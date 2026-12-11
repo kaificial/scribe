@@ -18,8 +18,9 @@ export default function App() {
             <Nav />
 
             <main id="main" className="relative z-10 mx-auto max-w-[760px] px-5 sm:px-8 pt-16 sm:pt-20 pb-24">
-                <div id="top" className="sm:grid sm:grid-cols-[minmax(0,1fr)_auto] sm:items-center sm:gap-4">
-                    <div className="relative z-10">
+                {/* items-end: the flower's stem base is the bottom of this block, which is the top edge of the step 1 card below */}
+                <div id="top" className="sm:grid sm:grid-cols-[minmax(0,1fr)_auto] sm:items-end sm:gap-4">
+                    <div className="relative z-10 sm:self-center sm:pb-10">
                         <p className="eyebrow">Handwritten math, typeset</p>
                         <PixelHeading text="Scribe" size={96} pixel={3} className="mt-5" />
                         <p className="mt-6 max-w-[440px] text-[17px] leading-[1.6]">
@@ -29,11 +30,11 @@ export default function App() {
                             It reads your handwriting privately in your browser, or asks Claude in the cloud when you want it fast.
                         </p>
                     </div>
-                    {/* on wide screens the flower spills past the column into the margin */}
-                    <PixelFlower className="mx-auto mt-8 w-[300px] h-[320px] sm:mt-0 sm:w-[250px] sm:h-[270px] lg:w-[470px] lg:h-[500px] lg:-mr-[150px] lg:-my-20" />
+                    {/* grows straight up out of the card; on wide screens it spills past the column into the margin */}
+                    <PixelFlower className="mx-auto mt-6 w-[min(300px,78vw)] h-[min(320px,83vw)] sm:mt-0 sm:w-[250px] sm:h-[270px] lg:w-[470px] lg:h-[500px] lg:-mr-[150px] lg:-mt-24" />
                 </div>
 
-                <div className="mt-14">
+                <div className="relative z-10">
                     <ErrorBoundary>
                         <Converter onConverted={history.add} />
                     </ErrorBoundary>
