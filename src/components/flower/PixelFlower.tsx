@@ -3,8 +3,8 @@ import { buildFlower, COLS, ROWS, GROWN, hash, type Cell, type Decor } from './f
 
 // light to dark, one row per family in field.ts
 const FAMILIES = [
-    ['#FBF1C7', '#F6DE79', '#F0C531', '#D9A406', '#8A6503', '#1C1B19'], // petal gold, inked in black at the darkest
-    ['#FDF8DC', '#FBEFA8', '#F7E070', '#E8C53A', '#A3820F', '#26221A'], // petal lemon
+    ['#FBF1C7', '#F6DE79', '#F0C531', '#D9A406', '#8A6503', '#7A6A45'], // petal gold, a faded umber at the darkest for the seams
+    ['#FDF8DC', '#FBEFA8', '#F7E070', '#E8C53A', '#A3820F', '#857652'], // petal lemon
     ['#EEEDE9', '#CFCCC4', '#A19D93', '#6E6A61', '#3B3934', '#161513'], // stem and leaves, neutral
     ['#C9C6BF', '#8D8A83', '#56534D', '#33312D', '#1C1B19', '#0E0E0D'], // ink core
 ];
@@ -14,7 +14,8 @@ const LEVELS = 6;
 // extra atlas row after the families
 const X_SPARK = 0, X_CROSS = 1, X_PLUS = 2, X_DOT = 3;
 
-const FPS = 24;
+// seconds a cell takes to fade in
+const FADE = 0.45;
 
 type Glyph = 'dot' | 'x' | 'o' | 'c' | 'plus' | null;
 
@@ -78,8 +79,8 @@ interface Props {
     className?: string;
 }
 
-// a pixel-mosaic flower: the stem climbs, the leaves unfurl, the bloom decodes outward,
-// then it keeps living: a tonal wave, flickering glyphs, a breathing rim and drifting pollen
+// a pixel-mosaic flower: the stem climbs, the leaves unfurl, the bloom fades open outward,
+// then it keeps living: a tonal wave, a breathing rim and drifting pollen
 export function PixelFlower({ className = '' }: Props) {
     const boxRef = useRef<HTMLDivElement>(null);
     const canvasRef = useRef<HTMLCanvasElement>(null);
@@ -94,82 +95,89 @@ export function PixelFlower({ className = '' }: Props) {
         let c = 0;
         let atlas: HTMLCanvasElement | null = null;
         let start = performance.now();
-        let raf = 0, last = 0, visible = true;
+        let raf = 0, visible = true;
 
         const extra = (i: number) => [i * c, FAMILIES.length * c] as const;
-        const put = (sx: number, sy: number, x: number, y: number) => {
-            if (x < 0 || y < 0 || x >= COLS || y >= ROWS) return;
-            ctx.drawImage(atlas!, sx, sy, c, c, x * c, y * c, c, c);
+        // x and y may be fractional, so drifting things glide instead of hopping cell to cell
+        const put = (sx: number, sy: number, x: number, y: number, alpha = 1) => {
+            if (alpha <= 0.01 || x < 0 || y < 0 || x > COLS - 1 || y > ROWS - 1) return;
+            ctx.globalAlpha = Math.min(1, alpha);
+            ctx.drawImage(atlas!, sx, sy, c, c, Math.round(x * c), Math.round(y * c), c, c);
+        };
+        // a tone between two levels crossfades their sprites, so shading never snaps
+        const shade = (cell: Cell, tone: number, alpha: number) => {
+            const v = Math.max(0, Math.min(1, tone)) * (LEVELS - 1);
+            const lo = Math.floor(v), f = v - lo;
+            const sy = cell.family * c;
+            // levels 0 and 1 have no backing block, so they have to fade out as the next fades in
+            put(lo * c, sy, cell.x, cell.y, alpha * (lo < 2 ? 1 - f : 1));
+            if (f > 0) put((lo + 1) * c, sy, cell.x, cell.y, alpha * f);
         };
 
         const draw = (t: number) => {
             if (!atlas) return;
             ctx.clearRect(0, 0, canvas.width, canvas.height);
-            const tick = Math.floor(t * FPS);
             // how far an element has eased from "just landed" into the idle animation, 0..1.
             // every effect is scaled by this, so growth hands over to the idle motion
             // cell by cell instead of everything switching on in one frame
             const life = (since: number, over = 1.4) => (still ? 0 : smooth((t - since) / over));
+            // a slow 0..1 swell, offset per element
+            const swell = (rate: number, phase: number) => 0.5 + 0.5 * Math.sin(t * rate + phase * Math.PI * 2);
 
             for (const cell of cells) {
-                if (t < cell.reveal - 0.22) continue;
-                let lvl: number;
-                if (t < cell.reveal) {
-                    // decoding: a light, scrambled glyph just before the real one lands
-                    lvl = hash(cell.x, cell.y, tick) < 0.5 ? 0 : 1;
-                } else {
-                    const l = life(cell.reveal + 0.25);
-                    let tone = cell.tone;
-                    if (l > 0) {
-                        tone += l * 0.11 * Math.sin(t * 1.7 - cell.dist * 0.32);
-                        tone += l * (hash(cell.x, cell.y, Math.floor(t * 2.5 + cell.seed * 10)) - 0.5) * 0.16;
-                        if (cell.kind === 'stray' && hash(cell.x, cell.y, Math.floor(t * 1.4 + cell.seed * 7)) > 1 - 0.28 * l) continue;
-                    }
-                    lvl = Math.max(0, Math.min(LEVELS - 1, Math.round(tone * (LEVELS - 1))));
-                }
-                if (cell.kind === 'accent' && t >= cell.reveal) put(...extra(X_SPARK), cell.x, cell.y);
-                else put(lvl * c, cell.family * c, cell.x, cell.y);
+                let alpha = smooth((t - cell.reveal + FADE / 2) / FADE);
+                if (alpha <= 0) continue;
+                const l = life(cell.reveal + 0.25);
+                let tone = cell.tone;
+                // seams hold steady so the petals stay separated
+                if (l > 0 && !cell.seam) tone += l * 0.11 * Math.sin(t * 1.5 - cell.dist * 0.28);
+                if (l > 0 && cell.kind === 'stray') alpha *= 1 - l * 0.6 * swell(1.3, cell.seed * 7);
+                if (cell.kind === 'accent') put(...extra(X_SPARK), cell.x, cell.y, alpha);
+                else shade(cell, tone, alpha);
             }
 
             for (const d of decor) {
                 const appear = GROWN - 0.6 + d.seed * 0.8;
-                if (t < appear) continue;
+                const alpha = smooth((t - appear) / FADE);
+                if (alpha <= 0) continue;
                 // each mark holds still for a moment after it appears, then starts to twinkle
                 const l = life(appear + 0.8 + d.seed * 1.2, 1.2);
-                const blink = l > 0 ? Math.floor(t * 1.1 + d.seed * 5) : 0;
-                if (d.kind === 'cross') put(...extra(l >= 1 && blink % 2 ? X_PLUS : X_CROSS), d.x, d.y);
-                else if (d.kind === 'spark') { if (hash(d.x, d.y, blink) > 0.3 * l) put(...extra(X_SPARK), d.x, d.y); }
-                else {
+                if (d.kind === 'cross') {
+                    const turn = l * smooth(swell(1.6, d.seed * 5) * 2 - 0.5);
+                    put(...extra(X_CROSS), d.x, d.y, alpha * (1 - turn));
+                    put(...extra(X_PLUS), d.x, d.y, alpha * turn);
+                } else if (d.kind === 'spark') {
+                    put(...extra(X_SPARK), d.x, d.y, alpha * (1 - l * 0.7 * swell(1.4, d.seed * 5)));
+                } else {
                     for (let j = 0; j < 3; j++) for (let i = 0; i < 3; i++) {
-                        if (hash(d.x + i, d.y + j, blink) > 0.25 * l) put(...extra(X_DOT), d.x + i * 2, d.y + j * 2);
+                        put(...extra(X_DOT), d.x + i * 2, d.y + j * 2, alpha * (1 - l * 0.8 * swell(1.2, hash(d.x + i, d.y + j))));
                     }
                 }
             }
 
-            // pollen: drifts up off the bloom, sideways a little, and fades.
+            // pollen: drifts up off the bloom, sideways a little, and fades in and out.
             // each grain waits its turn, so they launch one by one rather than all at once mid-flight
             if (!still && t > GROWN) {
                 for (let p = 0; p < 16; p++) {
-                    const period = 2.4 + hash(p, 0, 31) * 1.6;
+                    const period = 3 + hash(p, 0, 31) * 2;
                     const k = (t - GROWN) / period - hash(p, 1, 31) * 1.6;
                     if (k < 0) continue;
                     const n = Math.floor(k), phase = k - n;
-                    if (phase > 0.85) continue;
                     const a = hash(p, n, 32) * Math.PI * 2;
                     const rad = 12 + hash(p, n, 33) * 12;
-                    const x = Math.round(32 + Math.cos(a) * rad + Math.sin(phase * 3 + p) * 1.5);
-                    const y = Math.round(24 + Math.sin(a) * rad * 0.8 - phase * 9);
-                    if (hash(p, n, 34) < 0.35) put(...extra(X_SPARK), x, y);
-                    else put(1 * c, (p % 2) * c, x, y);
+                    const x = 32 + Math.cos(a) * rad + Math.sin(phase * 3 + p) * 1.5;
+                    const y = 24 + Math.sin(a) * rad * 0.8 - phase * 9;
+                    const alpha = Math.sin(Math.PI * phase);
+                    if (hash(p, n, 34) < 0.35) put(...extra(X_SPARK), x, y, alpha);
+                    else put(1 * c, (p % 2) * c, x, y, alpha);
                 }
             }
+            ctx.globalAlpha = 1;
         };
 
         const frame = (now: number) => {
             raf = requestAnimationFrame(frame);
-            if (!visible || now - last < 1000 / FPS) return;
-            last = now;
-            draw((now - start) / 1000);
+            if (visible) draw((now - start) / 1000);
         };
 
         const resize = () => {

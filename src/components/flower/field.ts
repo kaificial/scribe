@@ -19,6 +19,7 @@ export interface Cell {
     reveal: number; // seconds after start
     dist: number;   // distance from the bloom centre, drives the shimmer wave
     seed: number;   // 0..1, per-cell randomness
+    seam?: boolean; // dark point where one petal meets another
 }
 
 export type DecorKind = 'cross' | 'spark' | 'dots';
@@ -48,13 +49,13 @@ const CX = 32, CY = 24;
 interface Petal { a: number; len: number; wid: number; fam: Family; z: number }
 // angles in degrees, screen space, -90 is up; the gap at 90 leaves room for the stem
 const PETALS: Petal[] = [
-    { a: -90, len: 19, wid: 6.5, fam: 1, z: 0 },
-    { a: -145, len: 22, wid: 7.5, fam: 0, z: 1 },
-    { a: -35, len: 23, wid: 7.5, fam: 0, z: 1 },
-    { a: 168, len: 20, wid: 6.5, fam: 1, z: 2 },
-    { a: 12, len: 21, wid: 6.5, fam: 1, z: 2 },
-    { a: 128, len: 16, wid: 6, fam: 0, z: 3 },
-    { a: 52, len: 16, wid: 6, fam: 0, z: 3 },
+    { a: -90, len: 19, wid: 5.4, fam: 1, z: 0 },
+    { a: -145, len: 22, wid: 6.3, fam: 0, z: 1 },
+    { a: -35, len: 23, wid: 6.3, fam: 0, z: 1 },
+    { a: 168, len: 20, wid: 5.4, fam: 1, z: 2 },
+    { a: 12, len: 21, wid: 5.4, fam: 1, z: 2 },
+    { a: 128, len: 16, wid: 5, fam: 0, z: 3 },
+    { a: 52, len: 16, wid: 5, fam: 0, z: 3 },
 ];
 
 const stemX = (y: number) => CX - 0.5 + 2 * Math.sin(((y - 29) / 39) * Math.PI * 1.1);
@@ -73,6 +74,7 @@ const quad = (l: Leaf, s: number): [number, number] => {
 export function buildFlower(): { cells: Cell[]; decor: Decor[] } {
     const grid: (Cell | null)[] = new Array(COLS * ROWS).fill(null);
     const at = (x: number, y: number) => grid[y * COLS + x];
+    const petalOf: (number | undefined)[] = new Array(COLS * ROWS);
 
     for (let y = 0; y < ROWS; y++) {
         for (let x = 0; x < COLS; x++) {
@@ -83,7 +85,7 @@ export function buildFlower(): { cells: Cell[]; decor: Decor[] } {
             let cell: Cell | null = null;
 
             // petals: the highest one containing the cell wins
-            let best: { p: Petal; tone: number } | null = null;
+            let best: { p: Petal; k: number; tone: number } | null = null;
             PETALS.forEach((p, k) => {
                 const a = (p.a * Math.PI) / 180;
                 const u = dx * Math.cos(a) + dy * Math.sin(a);
@@ -91,18 +93,19 @@ export function buildFlower(): { cells: Cell[]; decor: Decor[] } {
                 const s = u / p.len;
                 if (s < 0.02 || s > 1.08) return;
                 const w = p.wid * Math.pow(Math.sin(Math.PI * Math.min(s, 1) * 0.94 + 0.06), 0.6);
-                const edge = w + (noise(px * 0.35, py * 0.35, k + 10) - 0.5) * 3.2;
+                const edge = w + (noise(px * 0.35, py * 0.35, k + 10) - 0.5) * 1.2;
                 if (Math.abs(v) > edge || edge <= 0) return;
                 if (best && best.p.z >= p.z) return;
                 let tone = 0.48 + 0.42 * Math.pow(1 - Math.min(s, 1), 1.4);  // dark at the base
                 if (Math.abs(v) < 0.9 && s > 0.12 && s < 0.85) tone += 0.22;  // midrib
                 if (Math.abs(v) / edge > 0.8 || s > 0.94) tone += 0.2;        // inked outline
                 else if (Math.abs(v) / edge > 0.55) tone -= 0.12;             // light just inside it
-                tone += (seed - 0.5) * 0.22 + (noise(px * 0.18, py * 0.18, 3) - 0.5) * 0.3;
-                best = { p, tone };
+                tone += (seed - 0.5) * 0.1 + (noise(px * 0.18, py * 0.18, 3) - 0.5) * 0.2;
+                best = { p, k, tone: Math.min(tone, 0.82) }; // the darkest level is kept for the seams
             });
             if (best) {
-                const b = best as { p: Petal; tone: number };
+                const b = best as { p: Petal; k: number; tone: number };
+                petalOf[y * COLS + x] = b.k;
                 cell = { x, y, kind: 'petal', family: b.p.fam, tone: clamp01(b.tone), reveal: 0, dist: r, seed };
             }
 
@@ -147,6 +150,19 @@ export function buildFlower(): { cells: Cell[]; decor: Decor[] } {
             grid[y * COLS + x] = cell;
         }
     }
+
+    // seams: where two petals touch, ink the edge of the one on top
+    const rank = (k: number) => PETALS[k].z * PETALS.length - k;
+    grid.forEach((c, i) => {
+        const k = petalOf[i];
+        if (!c || c.kind !== 'petal' || k === undefined || c.dist < 5) return;
+        const x = i % COLS;
+        const touching = [x > 0 ? i - 1 : -1, x < COLS - 1 ? i + 1 : -1, i - COLS, i + COLS];
+        if (touching.some((j) => { const o = petalOf[j]; return o !== undefined && rank(o) < rank(k); })) {
+            c.tone = 1;
+            c.seam = true;
+        }
+    });
 
     // reveal times: stem climbs, leaves unfurl, the bloom opens outward
     for (const c of grid) {
