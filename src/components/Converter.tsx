@@ -32,7 +32,7 @@ interface Props {
 }
 
 export function Converter({ onConverted }: Props) {
-    const [mode, setMode] = useState<ProcessingMode>('local');
+    const [mode, setMode] = useState<ProcessingMode>('cloud');
 
     const ocr = useOcrWorker(mode);
     const sketch = useSketch();

@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { beamSearch, isLooping, topK, type StepFn } from './decode';
+import { beamSearch, beamSearchScored, isLooping, topK, type StepFn } from './decode';
 
 describe('isLooping', () => {
     it('spots a short cycle repeated at the tail', () => {
@@ -56,6 +56,14 @@ describe('beamSearch', () => {
 
     it('a wider beam finds the better complete sequence', async () => {
         expect(await beamSearch(toyModel(table), { start: START, eos: EOS, beams: 3, maxTokens: 10 })).toEqual([2, 3]);
+    });
+
+    it('reports lower confidence for a shakier reading', async () => {
+        const sure = await beamSearchScored(toyModel(table), { start: START, eos: EOS, beams: 1, maxTokens: 10 });
+        const shaky = await beamSearchScored(toyModel({ '0': [0, 0.4, 0.3, 0.3, 0], '0,1': [0, 0, 0, 0, 1] }), { start: START, eos: EOS, beams: 1, maxTokens: 10 });
+        expect(sure.confidence).toBeLessThanOrEqual(0);
+        expect(shaky.confidence).toBeLessThan(0);
+        expect(sure.ids).toEqual([1, 3]);
     });
 
     it('stops at the token limit and returns the best partial reading', async () => {

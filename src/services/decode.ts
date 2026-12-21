@@ -50,6 +50,11 @@ interface Beam { ids: number[]; score: number; len: number }
 // beam search without a kv cache: every step re-runs the decoder on each live beam.
 // returns the generated token ids, without the start token or the end token
 export async function beamSearch(step: StepFn, o: BeamOptions): Promise<number[]> {
+    return (await beamSearchScored(step, o)).ids;
+}
+
+// same search, also returning the winner's mean log probability per token (closer to 0 = more sure)
+export async function beamSearchScored(step: StepFn, o: BeamOptions): Promise<{ ids: number[]; confidence: number }> {
     const lp = o.lengthPenalty ?? 1;
     const norm = (b: Beam) => b.score / Math.pow(Math.max(1, b.len), lp);
     let alive: Beam[] = [{ ids: [o.start], score: 0, len: 0 }];
@@ -84,5 +89,5 @@ export async function beamSearch(step: StepFn, o: BeamOptions): Promise<number[]
 
     const pool = done.length ? done : alive;
     pool.sort((a, b) => norm(b) - norm(a));
-    return pool[0]?.ids.slice(1) ?? [];
+    return { ids: pool[0]?.ids.slice(1) ?? [], confidence: pool[0] ? norm(pool[0]) : -Infinity };
 }
