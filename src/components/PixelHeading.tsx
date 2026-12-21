@@ -10,12 +10,14 @@ interface Props {
     size: number;
     // block size in px, snapped to whole device pixels
     pixel: number;
+    // vertical scale, 1 is natural proportions
+    squish?: number;
     className?: string;
 }
 
 // serif drawn small on a canvas, thresholded and scaled up with nearest-neighbour
 // the text stays in the dom for screen readers, search and copy
-export function PixelHeading({ text, size, pixel, className = '' }: Props) {
+export function PixelHeading({ text, size, pixel, squish = 1, className = '' }: Props) {
     const ref = useRef<HTMLCanvasElement>(null);
 
     useEffect(() => {
@@ -33,10 +35,11 @@ export function PixelHeading({ text, size, pixel, className = '' }: Props) {
             ctx.font = font;
             const pad = Math.ceil(s * 0.06);
             const w = Math.ceil(ctx.measureText(text).width + pad * 2);
-            const h = Math.ceil(s * 1.08);
+            const h = Math.ceil(s * 1.08 * squish);
             c.width = w;
             c.height = h;
 
+            ctx.setTransform(1, 0, 0, squish, 0, 0); // squash vertically before thresholding so blocks stay square
             ctx.font = font; // resizing resets the canvas state
             ctx.fillStyle = '#000';
             ctx.fillText(text, pad, Math.round(s * 0.86));
@@ -54,12 +57,12 @@ export function PixelHeading({ text, size, pixel, className = '' }: Props) {
         });
 
         return () => { cancelled = true; };
-    }, [text, size, pixel]);
+    }, [text, size, pixel, squish]);
 
     return (
         <h1 className={`leading-none ${className}`}>
             <span className="sr-only">{text}</span>
-            <canvas ref={ref} aria-hidden="true" className="block max-w-full" style={{ imageRendering: 'pixelated', height: size * 1.08 }} />
+            <canvas ref={ref} aria-hidden="true" className="block max-w-full" style={{ imageRendering: 'pixelated', height: size * 1.08 * squish }} />
         </h1>
     );
 }
