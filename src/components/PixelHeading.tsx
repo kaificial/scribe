@@ -2,7 +2,7 @@ import { useEffect, useRef } from 'react';
 
 const FACE = 'Gloock';
 const INK: [number, number, number] = [0x1c, 0x1b, 0x19];
-const COVERAGE = 90; // alpha a block needs to count as ink (about 35%)
+const COVERAGE = 70; // alpha a block needs to count as ink (about 27%), low enough to keep the serif hairlines
 
 interface Props {
     text: string;
