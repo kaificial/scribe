@@ -205,7 +205,7 @@ export function Converter({ onConverted }: Props) {
                     </div>
 
                     {phase === 'result' && (
-                        <div className="flex flex-col">
+                        <div className="flex flex-col fade-in">
                             <textarea
                                 value={latex}
                                 onChange={(e) => setLatex(e.target.value)}

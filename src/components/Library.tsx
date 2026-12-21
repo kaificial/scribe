@@ -34,7 +34,7 @@ export function Library({ items, onDelete, onClearAll }: Props) {
                             role="tab"
                             aria-selected={tab === t}
                             onClick={() => setTab(t)}
-                            className={`-mb-px pb-3 border-b-2 transition-colors ${tab === t ? 'border-ink text-ink font-medium' : 'border-transparent text-muted hover:text-ink'}`}
+                            className={`-mb-px pb-3 border-b-2 transition-colors duration-300 ${tab === t ? 'border-ink text-ink font-medium' : 'border-transparent text-muted hover:text-ink'}`}
                         >
                             {label}
                             {t === 'history' && items.length > 0 && <span className="ml-1.5 text-faint tabular-nums">{items.length}</span>}
@@ -43,7 +43,7 @@ export function Library({ items, onDelete, onClearAll }: Props) {
                 </div>
             </div>
 
-            <ul className="px-5 sm:px-6 py-2 text-[15px] divide-y divide-line" role="tabpanel">
+            <ul key={tab} className="fade-in px-5 sm:px-6 py-2 text-[15px] divide-y divide-line" role="tabpanel">
                 {tab === 'history' && (
                     items.length === 0 ? (
                         <li className="row text-muted">Nothing yet. Your conversions will show up here.</li>
@@ -73,16 +73,16 @@ export function Library({ items, onDelete, onClearAll }: Props) {
 
                 {tab === 'models' && (
                     <>
-                        <li className="row text-[13px] text-faint">
-                            <span className="flex-1" />
-                            <span className="w-[34%]">This device</span>
-                            <span className="w-[34%]">Cloud</span>
+                        <li className="grid grid-cols-[minmax(0,0.8fr)_minmax(0,1.1fr)_minmax(0,1.1fr)] gap-x-6 py-3 text-[13px] text-faint">
+                            <span />
+                            <span>This device</span>
+                            <span>Cloud</span>
                         </li>
                         {MODELS.map(([label, local, cloud]) => (
-                            <li key={label} className="row">
-                                <span className="flex-1 min-w-0 text-muted">{label}</span>
-                                <span className="w-[34%] text-ink">{local}</span>
-                                <span className="w-[34%] text-ink">{cloud}</span>
+                            <li key={label} className="grid grid-cols-[minmax(0,0.8fr)_minmax(0,1.1fr)_minmax(0,1.1fr)] gap-x-6 py-3.5 leading-snug">
+                                <span className="text-muted">{label}</span>
+                                <span className="text-ink">{local}</span>
+                                <span className="text-ink">{cloud}</span>
                             </li>
                         ))}
                     </>
