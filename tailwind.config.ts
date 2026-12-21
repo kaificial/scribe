@@ -9,7 +9,7 @@ export default {
                 mono: ['"IBM Plex Mono"', 'ui-monospace', 'SFMono-Regular', 'Menlo', 'monospace'],
             },
             colors: {
-                page: '#FFFFFF',
+                page: '#F6F5F1',
                 paper: '#FDFCF9',
                 ink: '#1C1B19',
                 muted: '#77746D',
@@ -17,7 +17,7 @@ export default {
                 line: '#E3DFD7',
                 edge: '#E0DCD3',
                 sheet: '#EFECE6',
-                night: '#161615',
+                night: '#2B2B27',
                 danger: '#A1402B',
             },
         },
