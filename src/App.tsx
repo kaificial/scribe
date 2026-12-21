@@ -20,7 +20,7 @@ export default function App() {
                 <div id="top" className="sm:grid sm:grid-cols-[minmax(0,1fr)_auto] sm:items-end sm:gap-4">
                     <div className="relative z-10 sm:self-center sm:pb-10 rise">
                         <p className="text-[15px] text-muted">Handwritten math, typeset</p>
-                        <PixelHeading text="Scribe" size={128} pixel={2} className="mt-5" />
+                        <PixelHeading text="Scribe" size={128} pixel={2} squish={0.9} className="mt-5" />
                         <p className="mt-6 max-w-[400px] text-[17px] leading-[1.6]">
                             Draw or upload handwritten math and get LaTeX back.
                         </p>
